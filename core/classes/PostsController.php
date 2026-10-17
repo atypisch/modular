@@ -345,6 +345,10 @@ class PostsController {
         
         $title = $input['title'] ?? $existing['title'];
         $slug = $input['slug'] ?? $existing['slug'];
+        // Modules may normalise a slug before the uniqueness check (e.g. prefix a path).
+        if (function_exists('md_filter_apply')) {
+            $slug = (string) md_filter_apply('post_slug', $slug, $existing, $input);
+        }
         $status = $input['status'] ?? $existing['status'];
         // Manual sort position. Editable as a plain number in the editor; drag &
         // drop in the overview writes the same column through reorder().

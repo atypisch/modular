@@ -149,7 +149,8 @@ function get_post_permalink(string $post_type, string $slug, string $category = 
     );
 
     $base = defined('SITE_URL') ? rtrim(SITE_URL, '/') : '';
-    return $base . '/' . ltrim($url, '/');
+    $url  = $base . '/' . ltrim($url, '/');
+    return function_exists('md_filter_apply') ? md_filter_apply('post_permalink', $url, $post_type, $slug) : $url;
 }
 
 // ---------------------------------------------------------------------------

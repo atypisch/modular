@@ -23,7 +23,7 @@
     inject: ['go', 'route', 'ui'],
     data() {
       return {
-        post: { id: null, title: '', slug: '', status: 'draft', order: 0, published_at: '', type: '', url: '' },
+        post: { id: null, title: '', slug: '', status: 'draft', order: 0, published_at: '', type: '', url: '', urlSlug: '' },
         savedStatus: 'draft',
         schema: [],            // post-type fields (prov type) + shared-group fields (prov shared, _group)
         fieldGroups: [],       // matched shared groups [{id,name,icon}]
@@ -45,6 +45,12 @@
     computed: {
       ptObj() { return D().POST_TYPES.find(p => p.id === this.post.type) || {}; },
       statusClass() { return this.post.status === 'published' ? 'badge--ok' : this.post.status === 'scheduled' ? 'badge--info' : 'badge--warn'; },
+      // Everything in the public URL before the slug, e.g. /album/ or, for a release, /.
+      permalinkPrefix() {
+        const path = (this.post.url || '').replace(/^[a-z]+:\/\/[^/]+/i, '').replace(/\?.*$/, '');
+        const at = this.post.urlSlug ? path.lastIndexOf(this.post.urlSlug) : -1;
+        return at >= 0 ? path.slice(0, at) : '/' + this.post.type + '/';
+      },
       jsonCode() { return JSON.stringify({ title: this.post.title, slug: this.post.slug, status: this.post.status, published_at: this.post.published_at, data: this.values }, null, 2); },
       isPublishDateFuture() {
         const d = this.parsePublishAt();
@@ -156,12 +162,12 @@
         if (!rf) return;
         const ptSlug = (rf.post && rf.post.post_type && rf.post.post_type.slug) || this.post.type || '';
         if (isNew) {
-          this.post = { id: null, title: '', slug: '', status: 'draft', order: 0, published_at: '', type: ptSlug, url: '' };
+          this.post = { id: null, title: '', slug: '', status: 'draft', order: 0, published_at: '', type: ptSlug, url: '', urlSlug: '' };
           this.savedStatus = 'draft';
           this.values = reactive({});
           this.perPostGroups = [];
         } else if (rf.post) {
-          this.post = { id: rf.post.id, title: rf.post.title || '', slug: rf.post.slug || '', status: rf.post.status || 'draft', order: Number(rf.post.order) || 0, published_at: rf.post.published_at || '', type: ptSlug, url: rf.post.url || '' };
+          this.post = { id: rf.post.id, title: rf.post.title || '', slug: rf.post.slug || '', status: rf.post.status || 'draft', order: Number(rf.post.order) || 0, published_at: rf.post.published_at || '', type: ptSlug, url: rf.post.url || '', urlSlug: rf.post.slug || '' };
           this.savedStatus = this.post.status;
           this.values = reactive(rf.values && typeof rf.values === 'object' ? rf.values : {});
           const lay = rf.layout && typeof rf.layout === 'object' ? rf.layout : {};
@@ -301,7 +307,7 @@
             if (saved.slug) this.post.slug = saved.slug;
             if (saved.status) this.post.status = saved.status;
             if (saved.published_at !== undefined) this.post.published_at = saved.published_at || '';
-            if (saved.url) this.post.url = saved.url;
+            if (saved.url) { this.post.url = saved.url; this.post.urlSlug = saved.slug || ''; }
             this.savedStatus = this.post.status;
           }
           if (isNew && saved && saved.id) this.go('editor', { postId: saved.id, type: this.post.type, flash: this.saveFlash(action) });
@@ -369,7 +375,7 @@
             <input class="ed-bigtitle" v-model="post.title" placeholder="Add title">
             <div class="ed-permalink">
               <span class="t-meta">Permalink</span>
-              <span class="ed-permalink-url"><span class="muted">/{{ post.type }}/</span><template v-if="!editingSlug"><span class="ed-slug-val">{{ post.slug || '…' }}</span></template><input v-else class="ed-slug-input mono" v-model="post.slug" @keydown.enter="editingSlug=false" @blur="editingSlug=false"></span>
+              <span class="ed-permalink-url"><span class="muted">{{ permalinkPrefix }}</span><template v-if="!editingSlug"><span class="ed-slug-val">{{ post.slug || '…' }}</span></template><input v-else class="ed-slug-input mono" v-model="post.slug" @keydown.enter="editingSlug=false" @blur="editingSlug=false"></span>
               <button class="ed-permalink-btn" @click="editingSlug=!editingSlug">{{ editingSlug ? 'Done' : 'Edit' }}</button>
               <button class="ed-permalink-btn" @click="previewChanges" title="Open the public page with your unsaved changes"><Icon name="eye" :size="12"/> Preview changes</button>
               <button class="ed-permalink-btn" @click="viewPost" title="Open the saved version of the public page"><Icon name="external" :size="12"/> View</button>
