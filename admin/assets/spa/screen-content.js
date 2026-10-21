@@ -304,7 +304,7 @@
           .catch(() => { this.load(); })
           .then(() => { this.ordering = false; });
       },
-      load() {
+      load(retry) {
         const pt = this.pt;
         const dbId = pt && pt._dbId;
         const api = window.__mdlr.api;
@@ -313,6 +313,8 @@
           this.total = 0;
           return;
         }
+        // Only the newest request may fill the list; an older one finishing late is dropped.
+        const seq = this.loadSeq = (this.loadSeq || 0) + 1;
         const params = new URLSearchParams();
         params.set('post_type_id', dbId);
         params.set('fields', 'list');
@@ -329,7 +331,9 @@
         if (this.fTo) params.set('date_to', this.fTo);
         this.loading = true;
         api.get('/posts?' + params.toString()).then(resp => {
-          const rows = (resp && resp.items) || [];
+          if (seq !== this.loadSeq) return;
+          if (!resp || !Array.isArray(resp.items)) throw Object.assign(new Error('API payload'), { status: 'payload' });
+          const rows = resp.items;
           this.items = rows.map(p => ({
             id: p.id, title: p.title || '(untitled)',
             slug: p.slug || '', status: p.status || 'draft',
@@ -343,8 +347,12 @@
           this.countAll = c.all || 0;
           this.countTrash = c.trash || 0;
           this.authors = (resp && resp.authors) || [];
-        }).catch((e) => { console.warn('[content] load posts failed', e && e.status); this.items = []; this.total = 0; })
-          .finally(() => { this.loading = false; });
+        }).catch((e) => {
+          if (seq !== this.loadSeq) return;
+          console.warn('[content] load posts failed', e && e.status);
+          if (!retry) { setTimeout(() => { if (seq === this.loadSeq) this.load(true); }, 800); return; }
+          this.items = []; this.total = 0;
+        }).finally(() => { if (seq === this.loadSeq) this.loading = false; });
       },
       // Click a header to sort by it; click the active one again to flip direction.
       sortBy(key) {
@@ -413,7 +421,7 @@
       },
     },
     template: `
-    <div class="page page--wide fade-up">
+    <div v-if="pt" class="page page--wide fade-up">
       <div class="page-head">
         <div><h1 class="t-title t-h1">{{ pt.name }}</h1><p class="page-sub" style="margin-top:6px">{{ counts.all }} items · <span class="t-key">{{ pt.slug }}</span></p></div>
         <button class="btn btn--accent" @click="go('editor',{postId:'new',type:pt.id})"><Icon name="plus"/> New {{ singular() }}</button>
@@ -536,7 +544,7 @@
                 </td>
               </tr>
             </template>
-            <tr v-if="!filtered.length"><td :colspan="colSpan"><div class="empty" style="padding:40px"><Icon name="files"/><div>No {{ pt.name.toLowerCase() }} here {{ tab!=='all' ? 'in '+tab : '' }}.</div></div></td></tr>
+            <tr v-if="!filtered.length && !loading"><td :colspan="colSpan"><div class="empty" style="padding:40px"><Icon name="files"/><div>No {{ pt.name.toLowerCase() }} here {{ tab!=='all' ? 'in '+tab : '' }}.</div></div></td></tr>
           </tbody>
         </table>
         <div class="list-toolbar list-pager" v-if="total > perPage">

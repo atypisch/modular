@@ -79,11 +79,21 @@ class Module {
 
         // Register/update in DB so the system is aware of installed system modules
         try {
-            $stmt = $db->prepare("SELECT id FROM modules WHERE slug = ? LIMIT 1");
+            $stmt = $db->prepare("SELECT id, name, version, description, author, module_type, active FROM modules WHERE slug = ? LIMIT 1");
             $stmt->execute([$moduleData['slug']]);
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
 
-            if ($row) {
+            $unchanged = $row
+                && (string) $row['name'] === (string) $moduleData['name']
+                && (string) $row['version'] === (string) $moduleData['version']
+                && (string) $row['description'] === (string) $moduleData['description']
+                && (string) $row['author'] === (string) $moduleData['author']
+                && $row['module_type'] === 'system'
+                && (int) $row['active'] === 1;
+
+            if ($unchanged) {
+                // Already registered exactly like this: no write on every request.
+            } elseif ($row) {
                 $stmt = $db->prepare("
                     UPDATE modules
                     SET name = ?, version = ?, description = ?, author = ?,

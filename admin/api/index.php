@@ -6,6 +6,11 @@
  */
 require_once dirname(__DIR__) . '/config/config.php';
 ini_set('display_errors', '0');
+// A read never writes the session, so release its lock now. Otherwise the SPA's
+// parallel startup calls run one after another and a list waits behind all of them.
+if (session_status() === PHP_SESSION_ACTIVE && in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD'], true)) {
+    session_write_close();
+}
 require_once CORE_PATH . '/functions/database.php';
 if (function_exists('run_pending_migrations') && isset($GLOBALS['db'])) {
     run_pending_migrations();
