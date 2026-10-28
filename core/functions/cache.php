@@ -83,14 +83,29 @@ if (!function_exists('cache_path')) {
 }
 
 if (!function_exists('cache_dir')) {
+    /**
+     * The cache folder: core/storage/cache when the web server may write there, otherwise a folder of
+     * its own in the system temp dir. A deploy that ships core/storage/cache read-only (or without the
+     * folder) used to switch every cache off silently, and with it every page got slow; now it keeps
+     * working from /tmp and the System tab says so.
+     */
     function cache_dir(): string {
+        static $dir = null;
+        if ($dir !== null) return $dir;
         if (defined('MODULAR_PATH') && is_dir(MODULAR_PATH . '/core/storage')) {
-            return MODULAR_PATH . '/core/storage/cache';
+            $d = MODULAR_PATH . '/core/storage/cache';
+            if (!is_dir($d)) @mkdir($d, 0775, true);
+            if (is_dir($d) && is_writable($d)) return $dir = $d;
         }
-        $d = sys_get_temp_dir() . '/modular_cache';
-        if (!is_dir($d)) {
-            @mkdir($d, 0755, true);
-        }
-        return $d;
+        $d = sys_get_temp_dir() . '/modular_cache' . (defined('MODULAR_PATH') ? '_' . substr(sha1(MODULAR_PATH), 0, 8) : '');
+        if (!is_dir($d)) @mkdir($d, 0700, true);
+        return $dir = $d;
+    }
+}
+
+if (!function_exists('cache_dir_is_fallback')) {
+    /** True when the cache lives in the temp dir because core/storage/cache cannot be written. */
+    function cache_dir_is_fallback(): bool {
+        return defined('MODULAR_PATH') && strpos(cache_dir(), MODULAR_PATH . '/') !== 0;
     }
 }
