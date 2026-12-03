@@ -245,6 +245,13 @@ $router->addRoute('POST', '/api/v1/auth/reset', function() {
 });
 
 // Protected routes
+// The session's current CSRF token, for an open SPA whose token went stale (session
+// renewed in another tab or by a re-login), so a save can be retried instead of failing.
+$router->addRoute('GET', '/api/v1/auth/csrf', function() {
+    if (!function_exists('md_csrf_token')) require_once CORE_PATH . '/functions/csrf.php';
+    return ['csrf' => md_csrf_token()];
+}, ['auth']);
+
 $router->addRoute('GET', '/api/v1/me', function() {
     $userId = $GLOBALS['current_user']['user_id'] ?? null;
     if (!$userId) {

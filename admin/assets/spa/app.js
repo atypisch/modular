@@ -34,6 +34,10 @@
       const text = await res.text();
       let data = null;
       try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
+      // Stale CSRF token (session renewed elsewhere) → take the session's current one, retry once.
+      if (res.status === 403 && mutating && !_retry && await refreshCsrf(data)) {
+        return this.request(method, path, body, true);
+      }
       if (!res.ok) throw Object.assign(new Error('API ' + res.status), { status: res.status, data });
       return data;
     },
@@ -53,11 +57,25 @@
       }
       const text = await res.text();
       let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
+      if (res.status === 403 && !_retry && await refreshCsrf(data)) {
+        return this.upload(path, formData, true);
+      }
       if (!res.ok) throw Object.assign(new Error('API ' + res.status), { status: res.status, data });
       return data;
     },
   };
   M.api = api;
+
+  async function refreshCsrf(data) {
+    if (!data || !/csrf/i.test(String(data.error || ''))) return false;
+    try {
+      const res = await fetch(api.base + '/auth/csrf', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+      const d = res.ok ? await res.json() : null;
+      if (!d || !d.csrf) return false;
+      BOOT.csrf = d.csrf;
+      return true;
+    } catch (e) { return false; }
+  }
   M.boot = BOOT;
 
   const SCREEN = {
