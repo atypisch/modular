@@ -66,6 +66,7 @@
 /* module admin page host (iframe) */
 .mod-host { display: flex; flex-direction: column; }
 .mod-frame { width: 100%; flex: 1; min-height: calc(100vh - 200px); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.mod-frame--fit { flex: none; min-height: 0; overflow: hidden; }
 
 /* gallery field — thumbnails, hover-remove, drag-reorder */
 .gal { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

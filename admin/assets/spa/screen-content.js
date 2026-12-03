@@ -386,7 +386,7 @@
       trash(p) {
         const store = window.__mdlr.store;
         if (!store || isNaN(Number(p.id))) return;
-        store.deletePost(p.id).then(() => this.load()).catch((e) => { console.warn('[content] trash failed', e && e.status); });
+        store.deletePost(p.id).then(() => this.load()).catch((e) => { console.warn('[content] trash failed', e && e.status); alert('Moving this item to the trash failed.'); });
       },
       duplicate(p) {
         const api = window.__mdlr.api;
@@ -417,7 +417,7 @@
         if (!store) return;
         Promise.all(this.sel.filter(id => !isNaN(Number(id))).map(id => store.deletePost(id)))
           .then(() => { this.sel = []; this.load(); })
-          .catch((e) => { console.warn('[content] bulk trash failed', e && e.status); });
+          .catch((e) => { console.warn('[content] bulk trash failed', e && e.status); this.load(); alert('Not every item could be moved to the trash.'); });
       },
     },
     template: `

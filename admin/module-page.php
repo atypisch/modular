@@ -83,7 +83,7 @@ if ($embed) {
     echo '<link rel="stylesheet" href="' . md_esc_attr($vendor) . '/fontawesome/css/all.min.css">';
     echo '<link rel="stylesheet" href="' . md_esc_attr($spa) . '/styles.css' . $v('styles.css') . '">';
     echo '<link rel="stylesheet" href="' . md_esc_attr($spa) . '/module-embed.css' . $v('module-embed.css') . '">';
-    echo '<style>body.md-embed{margin:0;padding:24px 32px}</style>';
+    echo '<style>body.md-embed{margin:0;padding:20px 24px}</style>';
     echo '</head><body class="md-embed">';
     include $file;
     // Keep internal navigation (links + form posts to module-page.php) in embed mode.
@@ -94,6 +94,8 @@ if ($embed) {
         // Tell the SPA shell which module-page URL is showing, so its address bar
         // reflects deep state (e.g. ?page=board&edit=123) and a refresh restores it.
         . 'try{if(window.parent&&window.parent!==window){window.parent.postMessage({__mdModulePage:true,url:location.pathname+location.search},location.origin);}}catch(e){}'
+        // Report the content height so the SPA sizes the iframe and only the SPA canvas scrolls.
+        . 'if(window.parent&&window.parent!==window&&window.ResizeObserver){var last=0;new ResizeObserver(function(){var h=Math.ceil(document.body.getBoundingClientRect().height);if(h!==last){last=h;window.parent.postMessage({__mdModuleHeight:true,height:h},location.origin);}}).observe(document.body);}'
         . '})();</script>';
     echo '</body></html>';
     exit;

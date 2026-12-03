@@ -8,8 +8,10 @@
 body.md-embed { background: var(--paper); color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 .md-embed * { box-sizing: border-box; }
 
-.md-embed .container { max-width: 1120px; margin: 0 auto; }
+.md-embed .container { max-width: none; margin: 0; }
 .md-embed .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+/* The SPA shows the page title above the frame. */
+.md-embed .page-header h1 { display: none; }
 .md-embed h1, .md-embed h2, .md-embed h3, .md-embed h4 { font-family: var(--font-display); font-weight: 600; color: var(--ink); letter-spacing: -0.015em; margin: 0 0 6px; }
 .md-embed h1 { font-size: 28px; letter-spacing: -0.02em; }
 .md-embed h2 { font-size: 21px; }
