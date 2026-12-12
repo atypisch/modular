@@ -140,9 +140,17 @@ $router->addMiddleware('auth', function() {
         }
         $method = $GLOBALS['md_api_method'] ?? ($_SERVER['REQUEST_METHOD'] ?? 'GET');
         $body = null;
-        if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && stripos($_SERVER['CONTENT_TYPE'] ?? '', 'json') !== false) {
-            $decoded = json_decode(file_get_contents('php://input'), true);
-            $body = is_array($decoded) ? $decoded : null;
+        if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && strpos($GLOBALS['md_api_path'] ?? '', '/media') === false) {
+            // The body is read whatever the Content-Type says: the controllers read it the same way, so a
+            // different type must not hide a publish status from the scope check.
+            $raw = file_get_contents('php://input');
+            if ($raw !== '' && $raw !== false) {
+                $decoded = json_decode($raw, true);
+                if (!is_array($decoded)) {
+                    return ['error' => 'The request body must be JSON', 'code' => 415];
+                }
+                $body = $decoded;
+            }
         }
         $need = \Modular\API\ApiTokens::requiredScopes($method, $GLOBALS['md_api_path'] ?? '', $body);
         if ($need === null) {

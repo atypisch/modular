@@ -93,7 +93,7 @@ class ApiTokens
             }
             // Publishing is its own permission: a write that sets a live status needs it too.
             $isItemWrite = in_array($scopes, [['content:write']], true) && strpos($pattern, '/posts') !== false;
-            if ($isItemWrite && is_array($body) && isset($body['status']) && in_array($body['status'], ['published', 'scheduled', 'publish', 'future'], true)) {
+            if ($isItemWrite && is_array($body) && ((isset($body['status']) && (!is_string($body['status']) || in_array($body['status'], ['published', 'scheduled', 'publish', 'future'], true))) || !empty($body['published_at']))) {
                 $scopes[] = 'content:publish';
             }
             return $scopes;

@@ -614,6 +614,10 @@ class PostsController {
         if ($stmt->rowCount() === 0) {
             return ['error' => 'Post not found in trash', 'code' => 404];
         }
+        // A token without the publish scope never brings an item back live: it returns as a draft.
+        if (!empty($GLOBALS['current_user']['api_token_id']) && !in_array('content:publish', $GLOBALS['current_user']['scopes'] ?? [], true)) {
+            $this->db->prepare("UPDATE posts SET status = 'draft' WHERE id = ? AND status IN ('published','scheduled')")->execute([$id]);
+        }
 
         $this->invalidatePostCache();
         return $this->show($id);

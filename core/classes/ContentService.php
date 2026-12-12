@@ -46,12 +46,15 @@ class ContentService
         return (bool) $stmt->fetchColumn();
     }
 
+    private const MAX_DATA_BYTES = 1048576;
+    private const SCALAR_TYPES = ['text', 'textarea', 'email', 'url', 'number', 'range', 'password', 'wysiwyg', 'editor', 'date', 'time', 'datetime'];
+
     private static function mediaIdOf($value): int
     {
         if (is_array($value)) {
-            return (int) ($value['id'] ?? 0);
+            $value = $value['id'] ?? 0;
         }
-        return is_numeric($value) ? (int) $value : 0;
+        return (is_int($value) || (is_string($value) && ctype_digit($value))) ? (int) $value : 0;
     }
 
     /**
@@ -66,6 +69,14 @@ class ContentService
         $err = static function (string $field, string $code, string $message) use (&$errors): void {
             $errors[] = ['field' => $field, 'code' => $code, 'message' => $message];
         };
+        if ($incoming !== null && !is_array($incoming)) {
+            $err('data', 'invalid', '"data" must be an object of field values.');
+            return ['data' => [], 'errors' => $errors];
+        }
+        if (strlen((string) json_encode($data)) > self::MAX_DATA_BYTES) {
+            $err('data', 'too_large', 'The item holds more than ' . (self::MAX_DATA_BYTES / 1024) . ' KB of values.');
+            return ['data' => [], 'errors' => $errors];
+        }
 
         foreach ($data as $name => $value) {
             if (in_array($name, self::CORE_KEYS, true)) {
@@ -79,6 +90,10 @@ class ContentService
                 continue;
             }
             $schema = $fields[$name];
+            if (is_array($value) && in_array($schema['type'], self::SCALAR_TYPES, true)) {
+                $err((string) $name, 'invalid', 'Field "' . $name . '" takes a single value, not a list or object.');
+                continue;
+            }
             $contract = FieldRegistry::getContract($schema['type'], $schema);
             if ($contract) {
                 $clean = $contract->sanitize($value);
