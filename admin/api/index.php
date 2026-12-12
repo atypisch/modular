@@ -753,6 +753,16 @@ $router->addRoute('GET', '/api/v1/resolved-fieldset', function() use ($mkResult)
     return $mkResult((new ResolveController($GLOBALS['db']))->resolvedFieldsetPreview($pt, $slug));
 }, ['auth']);
 $router->addRoute('GET', '/api/v1/posts/{id}/resolved-fieldset', function($id) use ($mkResult) { return $mkResult((new ResolveController($GLOBALS['db']))->resolvedFieldset($id)); }, ['auth']);
+$router->addRoute('GET', '/api/v1/site', function() {
+    return Modular\API\ContentService::describeSite($GLOBALS['db'], $GLOBALS['current_user']['scopes'] ?? ['*' => 'signed-in administrator']);
+}, ['auth']);
+$router->addRoute('GET', '/api/v1/posts/{id}/revisions/{rev}', function($id, $rev) use ($mkResult) { return $mkResult((new PostsController($GLOBALS['db']))->revision($id, $rev)); }, ['auth']);
+$router->addRoute('POST', '/api/v1/posts/{id}/revisions/{rev}/restore', function($id, $rev) use ($mkResult) { return $mkResult((new PostsController($GLOBALS['db']))->restoreRevision($id, $rev)); }, ['auth']);
+$router->addRoute('GET', '/api/v1/posts/{id}/preview-link', function($id) {
+    $ttl = isset($_GET['hours']) ? (int) $_GET['hours'] * 3600 : 72 * 3600;
+    $link = Modular\API\ContentService::previewLink($GLOBALS['db'], (int) $id, $ttl);
+    return $link ?: ['error' => 'Item not found, or the site has no JWT_SECRET to sign with', 'code' => 404];
+}, ['auth']);
 $router->addRoute('GET', '/api/v1/posts/{id}/revisions', function($id) { return (new ResolveController($GLOBALS['db']))->revisions($id); }, ['auth']);
 
 // Field groups (WHERE/binding layer)

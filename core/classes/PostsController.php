@@ -6,6 +6,8 @@
 
 namespace Modular\API;
 
+require_once __DIR__ . '/ContentService.php';
+
 class PostsController {
     private $db;
     
@@ -314,8 +316,27 @@ class PostsController {
             return $publishErr;
         }
 
+        // Machine clients (API tokens) and dry runs get the item checked against the type's field
+        // schema; the admin editor keeps its existing behaviour.
+        $dryRun = !empty($_GET['dry_run']);
+        if ($dryRun || !empty($GLOBALS['current_user']['api_token_id'])) {
+            $checked = ContentService::check($this->db, (int) $postTypeId, $input['data'] ?? [], null, true);
+            if ($checked['errors']) {
+                return ['error' => 'Validation failed', 'errors' => $checked['errors'], 'code' => 422];
+            }
+            $input['data'] = $checked['data'];
+            $dataJson = json_encode($checked['data'] ?: new \stdClass());
+        }
+
         $fiId = $this->featuredImageId($input['data'] ?? null);
         $featuredCol = ($fiId !== null && $fiId > 0) ? $fiId : null;
+
+        if ($dryRun) {
+            return ['dry_run' => true, 'valid' => true, 'item' => [
+                'post_type_id' => (int) $postTypeId, 'title' => $title, 'slug' => $slug, 'status' => $status,
+                'published_at' => $publishedAt, 'data' => $input['data'] ?? new \stdClass(), 'featured_image' => $featuredCol,
+            ]];
+        }
 
         $stmt = $this->db->prepare("
             INSERT INTO posts
@@ -330,8 +351,12 @@ class PostsController {
         ]);
         
         $id = $this->db->lastInsertId();
+        ContentService::snapshot($this->db, (int) $id, (int) $userId);
+        ContentService::audit($this->db, 'create', 'post', (int) $id, 'Created "' . $title . '" as ' . $status, ['status' => $status]);
         $this->invalidatePostCache();
-        return $this->show($id);
+        $created = $this->show($id);
+        ContentService::fire('post_saved', (int) $id, $created);
+        return $created;
     }
 
     public function update($id) {
@@ -378,9 +403,26 @@ class PostsController {
         
         // Keep the featured_image column in sync with data.featured_image (front-end reads
         // the column first). Untouched when the payload doesn't carry a featured_image key.
+        $dryRun = !empty($_GET['dry_run']);
+        if (array_key_exists('data', $input) && ($dryRun || !empty($GLOBALS['current_user']['api_token_id']))) {
+            $checked = ContentService::check($this->db, (int) $existing['post_type_id'], $input['data'], json_decode($existing['data'] ?? 'null', true) ?: [], false);
+            if ($checked['errors']) {
+                return ['error' => 'Validation failed', 'errors' => $checked['errors'], 'code' => 422];
+            }
+            $input['data'] = $checked['data'];
+            $dataJson = json_encode($checked['data'] ?: new \stdClass());
+        }
         $effectiveData = array_key_exists('data', $input) ? $input['data'] : json_decode($existing['data'] ?? 'null', true);
         $fiId = $this->featuredImageId(is_array($effectiveData) ? $effectiveData : null);
         $featuredCol = $fiId === null ? ($existing['featured_image'] ?? null) : ($fiId > 0 ? $fiId : null);
+
+        if ($dryRun) {
+            return ['dry_run' => true, 'valid' => true,
+                'before' => ['title' => $existing['title'], 'slug' => $existing['slug'], 'status' => $existing['status'],
+                             'data' => json_decode($existing['data'] ?? 'null', true), 'featured_image' => $existing['featured_image'] ?? null],
+                'item' => ['id' => (int) $id, 'title' => $title, 'slug' => $slug, 'status' => $status, 'published_at' => $publishedAt,
+                           'data' => is_array($effectiveData) ? $effectiveData : new \stdClass(), 'featured_image' => $featuredCol]];
+        }
 
         $stmt = $this->db->prepare("
             UPDATE posts
@@ -393,11 +435,69 @@ class PostsController {
             $slug, $title, $status, $order, $dataJson, $layoutJson, $componentData, $metaData, $featuredCol, $publishedAt, $userId, $id
         ]);
         
-        // Create revision
-        $this->createRevision($id, $userId, $title, $componentData, $metaData);
+        // Full revision (values, layout, status, featured image) so any change can be undone.
+        ContentService::snapshot($this->db, (int) $id, (int) $userId);
+        ContentService::audit($this->db, 'update', 'post', (int) $id, 'Updated "' . $title . '" (' . $status . ')', ['status' => $status]);
 
         $this->invalidatePostCache();
-        return $this->show($id);
+        $updated = $this->show($id);
+        ContentService::fire('post_saved', (int) $id, $updated);
+        return $updated;
+    }
+
+    /** GET /posts/{id}/revisions/{rev}: one full snapshot. */
+    public function revision($id, $rev) {
+        $stmt = $this->db->prepare("SELECT * FROM post_revisions WHERE id = ? AND post_id = ?");
+        $stmt->execute([$rev, $id]);
+        $r = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$r) {
+            return ['error' => 'Revision not found', 'code' => 404];
+        }
+        foreach (['data', 'layout', 'component_data', 'meta_data'] as $k) {
+            $r[$k] = isset($r[$k]) ? json_decode($r[$k], true) : null;
+        }
+        return $r;
+    }
+
+    /**
+     * POST /posts/{id}/revisions/{rev}/restore: put an earlier version back (title, slug, values, layout,
+     * featured image). The status is left alone: restoring must never publish or unpublish by itself.
+     * The restore is itself a new revision, so it can be undone too.
+     */
+    public function restoreRevision($id, $rev) {
+        $userId = $GLOBALS['current_user']['user_id'] ?? 1;
+        $snap = $this->revision($id, $rev);
+        if (isset($snap['error'])) {
+            return $snap;
+        }
+        if ($snap['data'] === null && $snap['title'] === null) {
+            return ['error' => 'This revision has no saved values to restore (it predates full revisions)', 'code' => 422];
+        }
+        $existing = $this->show($id);
+        if (isset($existing['error'])) {
+            return $existing;
+        }
+        if (!empty($snap['slug']) && $snap['slug'] !== $existing['slug']) {
+            $stmt = $this->db->prepare("SELECT id FROM posts WHERE slug = ? AND post_type_id = ? AND id != ?");
+            $stmt->execute([$snap['slug'], $existing['post_type_id'], $id]);
+            if ($stmt->fetch()) {
+                $snap['slug'] = $existing['slug'];
+            }
+        }
+        $stmt = $this->db->prepare("UPDATE posts SET title = ?, slug = ?, `data` = ?, `layout` = ?, component_data = ?, meta_data = ?, featured_image = ?, updated_by = ?, updated_at = NOW() WHERE id = ?");
+        $stmt->execute([
+            $snap['title'], $snap['slug'] ?: $existing['slug'],
+            $snap['data'] === null ? $existing['data'] : json_encode($snap['data']),
+            $snap['layout'] === null ? ($existing['layout'] ?? json_encode(new \stdClass())) : json_encode($snap['layout']),
+            json_encode($snap['component_data'] ?? $existing['component_data']), json_encode($snap['meta_data'] ?? $existing['meta_data']),
+            $snap['featured_image'], $userId, $id,
+        ]);
+        ContentService::snapshot($this->db, (int) $id, (int) $userId);
+        ContentService::audit($this->db, 'restore', 'post', (int) $id, 'Restored revision #' . (int) $rev, ['revision' => (int) $rev]);
+        $this->invalidatePostCache();
+        $restored = $this->show($id);
+        ContentService::fire('post_saved', (int) $id, $restored);
+        return $restored;
     }
 
     /**
@@ -495,6 +595,8 @@ class PostsController {
             return ['message' => 'Post already in trash'];
         }
 
+        ContentService::audit($this->db, 'delete', 'post', (int) $id, 'Moved to the trash');
+        ContentService::fire('post_deleted', (int) $id);
         $this->invalidatePostCache();
         return ['message' => 'Post deleted'];
     }

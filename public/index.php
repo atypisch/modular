@@ -282,9 +282,17 @@ if (is_file(MODULAR_PATH . '/core/functions/permalinks.php')) {
 // login can never satisfy it. Everyone else keeps the published-or-due rule.
 $md_preview = isset($_GET['preview']) && $_GET['preview'] !== '0'
     && function_exists('is_admin') && is_admin();
+// A signed preview link (see core/functions/preview-link.php) opens exactly one item, without a login.
+require_once MODULAR_PATH . '/core/functions/preview-link.php';
+$md_signed_id = $md_preview ? 0 : md_preview_verified_id($_GET);
+if ($md_signed_id > 0) {
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex, nofollow');
+}
 $md_status_sql = $md_preview
     ? '1=1'
-    : "(p.status = 'published' OR (p.status = 'scheduled' AND p.published_at IS NOT NULL AND p.published_at <= NOW()))";
+    : "(p.status = 'published' OR (p.status = 'scheduled' AND p.published_at IS NOT NULL AND p.published_at <= NOW())"
+        . ($md_signed_id > 0 ? ' OR p.id = ' . (int) $md_signed_id : '') . ")";
 
 // Detect post type slug + post slug from query or path
 $postTypeSlug = $_GET['type'] ?? $_GET['post_type'] ?? null;
