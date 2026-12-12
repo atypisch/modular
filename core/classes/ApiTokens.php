@@ -56,6 +56,7 @@ class ApiTokens
         ['DELETE', '/api/v1/posts/{id}', ['content:delete']],
         ['POST',   '/api/v1/media/upload', ['media:write']],
         ['PUT',    '/api/v1/media/{id}', ['media:write']],
+        ['POST',   '/api/v1/media/{id}/restore', ['media:write']],
         ['DELETE', '/api/v1/media/{id}', ['content:delete']],
         ['POST',   '/api/v1/media/{id}/delete', ['content:delete']],
         ['GET',    '/api/v1/field-groups', ['structure:read']],

@@ -556,6 +556,14 @@ $router->addRoute('DELETE', '/api/v1/media/{id}', function($id) {
     }
     return $result;
 }, ['auth']);
+$router->addRoute('POST', '/api/v1/media/{id}/restore', function($id) {
+    $result = (new MediaController($GLOBALS['db']))->restore($id);
+    if (isset($result['code'])) {
+        http_response_code($result['code']);
+        unset($result['code']);
+    }
+    return $result;
+}, ['auth']);
 $router->addRoute('POST', '/api/v1/media/{id}/delete', function($id) {
     $controller = new MediaController($GLOBALS['db']);
     $result = $controller->delete($id);

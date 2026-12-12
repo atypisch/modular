@@ -168,19 +168,55 @@ class MediaController {
     public function upload() {
         $userId = $GLOBALS['current_user']['user_id'] ?? 1;
         
-        if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
-            return ['error' => 'File upload failed', 'code' => 400];
+        $maxBytes = defined('MEDIA_MAX_UPLOAD_BYTES') ? (int) MEDIA_MAX_UPLOAD_BYTES : 25 * 1024 * 1024;
+        $rawBody = false;
+        if (isset($_FILES['file'])) {
+            if ($_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+                return ['error' => 'File upload failed', 'code' => 400];
+            }
+            $file = $_FILES['file'];
+            $title = $_POST['title'] ?? basename($file['name']);
+            $altText = $_POST['alt_text'] ?? '';
+            $folderPath = isset($_POST['folder_path']) ? trim((string)$_POST['folder_path']) : null;
+        } else {
+            // Machine clients send the file itself as the request body (name and alt text in headers
+            // or the query string). The body is read with a size cap and its type is sniffed below,
+            // exactly like a multipart upload: the Content-Type header is not trusted.
+            $header = static function (string $name) {
+                $v = $_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $name))] ?? null;
+                return $v === null ? null : rawurldecode((string) $v);
+            };
+            $in = fopen('php://input', 'rb');
+            $tmp = tempnam(sys_get_temp_dir(), 'mdlup');
+            $out = fopen($tmp, 'wb');
+            $size = 0;
+            while ($in && !feof($in)) {
+                $chunk = fread($in, 65536);
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+                $size += strlen($chunk);
+                if ($size > $maxBytes) {
+                    fclose($out); @unlink($tmp);
+                    return ['error' => 'File is too large (limit ' . round($maxBytes / 1048576) . ' MB)', 'code' => 413];
+                }
+                fwrite($out, $chunk);
+            }
+            fclose($out);
+            if ($size === 0) {
+                @unlink($tmp);
+                return ['error' => 'File upload failed', 'code' => 400];
+            }
+            $rawBody = true;
+            $file = ['tmp_name' => $tmp, 'size' => $size, 'name' => basename((string) ($header('X-Filename') ?? $_GET['filename'] ?? 'upload'))];
+            $title = (string) ($header('X-Title') ?? $_GET['title'] ?? $file['name']);
+            $altText = (string) ($header('X-Alt-Text') ?? $_GET['alt_text'] ?? '');
+            $folderPath = isset($_GET['folder_path']) ? trim((string) $_GET['folder_path']) : null;
         }
-        
-        $file = $_FILES['file'];
-        $title = $_POST['title'] ?? basename($file['name']);
-        $altText = $_POST['alt_text'] ?? '';
-        $folderPath = isset($_POST['folder_path']) ? trim((string)$_POST['folder_path']) : null;
-        
+
         // The browser-supplied name and Content-Type are claims, not facts. The type is
         // read from the file's own bytes, only that type is allowed, and the stored
         // extension comes from it: a script can never end up in uploads/ as .php.
-        $maxBytes = defined('MEDIA_MAX_UPLOAD_BYTES') ? (int) MEDIA_MAX_UPLOAD_BYTES : 25 * 1024 * 1024;
         if (($file['size'] ?? 0) > $maxBytes || filesize($file['tmp_name']) > $maxBytes) {
             return ['error' => 'File is too large (limit ' . round($maxBytes / 1048576) . ' MB)', 'code' => 413];
         }
@@ -194,9 +230,11 @@ class MediaController {
         $finfo = new \finfo(FILEINFO_MIME_TYPE);
         $detectedType = $finfo->file($file['tmp_name']);
         if (!is_string($detectedType) || !isset($allowedTypes[$detectedType])) {
+            if ($rawBody) { @unlink($file['tmp_name']); }
             return ['error' => 'File type not allowed', 'code' => 400];
         }
         if (strpos($detectedType, 'image/') === 0 && @getimagesize($file['tmp_name']) === false) {
+            if ($rawBody) { @unlink($file['tmp_name']); }
             return ['error' => 'Invalid image file', 'code' => 400];
         }
 
@@ -209,7 +247,10 @@ class MediaController {
         $filePath = $destDir . '/' . $filename;
 
         // Move uploaded file
-        if (!move_uploaded_file($file['tmp_name'], $filePath)) {
+        $moved = $rawBody ? @rename($file['tmp_name'], $filePath) : move_uploaded_file($file['tmp_name'], $filePath);
+        if ($moved && $rawBody) { @chmod($filePath, 0644); }
+        if (!$moved) {
+            if ($rawBody) { @unlink($file['tmp_name']); }
             return ['error' => 'Failed to save file', 'code' => 500];
         }
         
@@ -415,8 +456,29 @@ class MediaController {
         return $rel !== '' ? $this->uploadDir . '/' . $rel : null;
     }
 
+    /** POST /media/{id}/restore: bring a trashed item back (its files were kept). */
+    public function restore($id) {
+        $id = (int) $id;
+        $stmt = $this->db->prepare("UPDATE media SET deleted_at = NULL, updated_at = NOW() WHERE id = ? AND deleted_at IS NOT NULL");
+        $stmt->execute([$id]);
+        if ($stmt->rowCount() === 0) {
+            return ['error' => 'Media not found in the trash', 'code' => 404];
+        }
+        return $this->show($id);
+    }
+
     public function delete($id) {
         $id = (int) $id;
+        // An API client (or ?trash=1) only moves the item to the trash: files stay, restore brings it back.
+        // The admin screen keeps its hard delete.
+        if (!empty($GLOBALS['current_user']['api_token_id']) || !empty($_GET['trash'])) {
+            $soft = $this->db->prepare("UPDATE media SET deleted_at = NOW(), updated_at = NOW() WHERE id = ? AND deleted_at IS NULL");
+            $soft->execute([$id]);
+            if ($soft->rowCount() === 0) {
+                return ['error' => 'Media not found', 'code' => 404];
+            }
+            return ['message' => 'Media moved to the trash', 'hard_deleted' => false];
+        }
         $stmt = $this->db->prepare("SELECT file_path, variants FROM media WHERE id = ? AND deleted_at IS NULL LIMIT 1");
         $stmt->execute([$id]);
         $media = $stmt->fetch(\PDO::FETCH_ASSOC);
