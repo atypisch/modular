@@ -6,10 +6,11 @@
  * been removed. This file just requires auth, then serves the SPA. The first-run
  * installer (admin/setup/) and the auth pages (admin/auth/) are the exceptions.
  */
+require_once __DIR__ . '/config/config.php';
+// Session after config: config.php sets the session directory, and login and API must agree on it.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
-require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/data/init.php';
 

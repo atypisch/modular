@@ -1,4 +1,6 @@
 <?php
+// Config first: it sets the session directory, and every entry point must agree on it.
+require_once __DIR__ . '/config/config.php';
 // Start the session if not already started
 if (session_status() === PHP_SESSION_NONE) {
     session_start();

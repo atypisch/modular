@@ -10,6 +10,7 @@ class Router {
     private $db;
     private $routes = [];
     private $middleware = [];
+    private $csrfExempt = [];
     
     public function __construct($db) {
         $this->db = $db;
@@ -28,8 +29,40 @@ class Router {
         $this->middleware[$name] = $callback;
     }
     
+    /** Paths (as given to addRoute, {params} allowed) that skip the CSRF check. */
+    public function csrfExempt(array $paths): void {
+        $this->csrfExempt = array_merge($this->csrfExempt, $paths);
+    }
+
+    private function csrfRequired(string $path, string $method): bool {
+        if (!in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'], true)) {
+            return false;
+        }
+        foreach ($this->csrfExempt as $exempt) {
+            if ($exempt === $path || preg_match($this->pathToRegex($exempt), $path)) {
+                return false;
+            }
+        }
+        // A request that authenticates with an Authorization: Bearer header carries no
+        // ambient browser credential, so there is nothing to forge across sites.
+        $headers = function_exists('getallheaders') ? getallheaders() : [];
+        if (isset($headers['Authorization']) && stripos($headers['Authorization'], 'Bearer ') === 0
+            && trim(substr($headers['Authorization'], 7)) !== '') {
+            // (An empty bearer is no credential: the auth middleware refuses it and it gets no exemption.)
+            return false;
+        }
+        return true;
+    }
+
     public function handle($method, $path) {
         $path = parse_url($path, PHP_URL_PATH);
+
+        if ($this->csrfRequired($path, $method)) {
+            $ok = function_exists('csrf_verify') ? csrf_verify() : false;
+            if (!$ok) {
+                return $this->jsonResponse(['error' => 'Invalid or missing CSRF token'], 403);
+            }
+        }
         
         foreach ($this->routes as $route) {
             if ($route['method'] !== $method) {
@@ -43,7 +76,8 @@ class Router {
                     if (isset($this->middleware[$mwName])) {
                         $result = $this->middleware[$mwName]();
                         if ($result !== true) {
-                            return $this->jsonResponse($result, 401);
+                            $code = is_array($result) && isset($result['code']) ? (int) $result['code'] : 401;
+                            return $this->jsonResponse($result, $code);
                         }
                     }
                 }
@@ -71,8 +105,9 @@ class Router {
         return '#^' . $pattern . '$#';
     }
     
-    public function jsonResponse($data, $status = 200) {
-        http_response_code($status);
+    /** $status null keeps a status the handler already set (default 200). */
+    public function jsonResponse($data, $status = null) {
+        http_response_code($status ?? (http_response_code() ?: 200));
         header('Content-Type: application/json');
         echo json_encode($data, JSON_PRETTY_PRINT);
         exit;

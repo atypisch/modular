@@ -6,6 +6,11 @@
  * - Archive: one segment = post type slug → archive-{type}.php or archive.php
  */
 
+// Config first: it sets the session directory, and every entry point must agree on it.
+if (!defined('MODULAR_PATH')) {
+    define('MODULAR_PATH', dirname(__DIR__));
+}
+require_once MODULAR_PATH . '/admin/config/config.php';
 // Start the session before any output to prevent session_start() warnings from csrf.php. Anonymous GET
 // requests without a session cookie do not start one (no Set-Cookie, so pages stay cacheable);
 // csrf_token() and auth start it on demand.

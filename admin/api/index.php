@@ -36,6 +36,7 @@ require_once __DIR__ . '/../../core/classes/UpdateController.php';
 require_once __DIR__ . '/../../core/classes/StatsController.php';
 require_once __DIR__ . '/../../core/classes/RateLimiter.php';
 require_once __DIR__ . '/../../core/classes/JWT.php';
+require_once CORE_PATH . '/functions/csrf.php';
 
 use Modular\API\Router;
 use Modular\API\AuthController;
@@ -70,15 +71,22 @@ if (session_status() === PHP_SESSION_NONE) {
 
 $router = new Router($GLOBALS['db']);
 
-// CORS headers
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-
+// No CORS headers: the admin SPA is same-origin and API clients (server to server)
+// do not need them. A cross-origin browser page must not be able to call this API.
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
+    http_response_code(204);
     exit;
 }
+
+// CSRF is verified for every state-changing request that authenticates by cookie
+// or session (see Router::csrfRequired); Authorization: Bearer requests are exempt.
+$router->csrfExempt([
+    '/api/v1/auth/login',
+    '/api/v1/auth/relogin',
+    '/api/v1/auth/forgot',
+    '/api/v1/auth/reset',
+    '/api/v1/forms/{id}/submit',
+]);
 
 // Rate limiting middleware
 $router->addMiddleware('rate_limit', function() {
@@ -95,28 +103,54 @@ $router->addMiddleware('rate_limit', function() {
     return true;
 });
 
-// Auth middleware: JWT (Bearer or cookie) or PHP session (same-origin admin)
+// Is this user a current, active administrator? The role is always read from the
+// database: neither a token nor a session is trusted for it.
+function md_api_user_is_admin($userId): bool {
+    if (empty($userId)) {
+        return false;
+    }
+    $stmt = $GLOBALS['db']->prepare("
+        SELECT 1 FROM users u
+        INNER JOIN user_roles ur ON ur.user_id = u.id
+        INNER JOIN roles r ON r.id = ur.role_id
+        WHERE u.id = ? AND u.status = 'active' AND u.deleted_at IS NULL AND r.name = 'admin'
+        LIMIT 1
+    ");
+    $stmt->execute([$userId]);
+    return (bool) $stmt->fetchColumn();
+}
+
+// Auth middleware: a JWT (Authorization: Bearer, or the auth_token cookie) or a real
+// Modular CMS session. Both must belong to a current administrator.
 $router->addMiddleware('auth', function() {
-    $token = null;
     $headers = function_exists('getallheaders') ? getallheaders() : [];
-    if (isset($headers['Authorization'])) {
-        $token = str_replace('Bearer ', '', $headers['Authorization']);
+    $bearer = null;
+    if (isset($headers['Authorization']) && stripos($headers['Authorization'], 'Bearer ') === 0) {
+        $bearer = trim(substr($headers['Authorization'], 7));
     }
-    if (!$token && isset($_COOKIE['auth_token'])) {
-        $token = $_COOKIE['auth_token'];
+    if ($bearer === '') {
+        return ['error' => 'Authentication required', 'code' => 401]; // an empty bearer never falls back to the session
     }
+    $token = $bearer ?? ($_COOKIE['auth_token'] ?? null);
     if ($token) {
-        $jwt = new JWT();
-        $payload = $jwt->decode($token);
-        if ($payload) {
-            $GLOBALS['current_user'] = $payload;
-            return true;
+        $payload = (new JWT())->decode($token);
+        if ($payload && !empty($payload['user_id'])) {
+            if (md_api_user_is_admin($payload['user_id'])) {
+                $GLOBALS['current_user'] = $payload;
+                return true;
+            }
+            return ['error' => 'Forbidden', 'code' => 403];
+        }
+        if ($bearer !== null) {
+            // A bad bearer token never falls back to the session.
+            return ['error' => 'Authentication required', 'code' => 401];
         }
     }
-    // Fallback: session (e.g. form builder in admin)
-    if (!empty($_SESSION['user_id'])) {
+    // Session: only a Modular CMS login writes the cms_* keys. The SIMEZU front-end
+    // login does not, so it can never reach this admin-only API.
+    if (!empty($_SESSION['cms_authenticated']) && md_api_user_is_admin($_SESSION['cms_user_id'] ?? null)) {
         $GLOBALS['current_user'] = [
-            'user_id' => $_SESSION['user_id'],
+            'user_id' => $_SESSION['cms_user_id'],
             'email' => $_SESSION['user_email'] ?? '',
             'name' => $_SESSION['user_name'] ?? '',
         ];
@@ -206,23 +240,13 @@ $router->addRoute('POST', '/api/v1/auth/relogin', function() {
 
 $router->addRoute('POST', '/api/v1/auth/register', function() {
     $controller = new AuthController($GLOBALS['db']);
-    $result = $controller->login();
-    if (isset($result['code'])) {
-        http_response_code($result['code']);
-        unset($result['code']);
-    }
-    return $result;
-});
-
-$router->addRoute('POST', '/api/v1/auth/register', function() {
-    $controller = new AuthController($GLOBALS['db']);
     $result = $controller->register();
     if (isset($result['code'])) {
         http_response_code($result['code']);
         unset($result['code']);
     }
     return $result;
-}, ['rate_limit']);
+}, ['auth', 'rate_limit']);
 
 $router->addRoute('POST', '/api/v1/auth/forgot', function() {
     $controller = new AuthController($GLOBALS['db']);
@@ -783,7 +807,9 @@ if ($path === '') {
 
 try {
     $result = $router->handle($method, $path);
-    $router->jsonResponse($result);
+    // A controller reports failure as ['error' => ..., 'code' => 4xx]; that code is the HTTP status.
+    $status = (is_array($result) && isset($result['code']) && (int) $result['code'] >= 400) ? (int) $result['code'] : null;
+    $router->jsonResponse($result, $status);
 } catch (Throwable $e) {
     error_log('API error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     header('Content-Type: application/json');

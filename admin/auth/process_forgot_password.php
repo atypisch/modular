@@ -1,8 +1,9 @@
 <?php
+require_once dirname(dirname(__FILE__)) . '/config/config.php';
+// Session after config: config.php sets the session directory, and login and API must agree on it.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
-require_once dirname(dirname(__FILE__)) . '/config/config.php';
 require_once dirname(dirname(__FILE__)) . '/bootstrap.php';
 require_once CORE_PATH . '/functions/mail.php';
 require_once CORE_PATH . '/classes/RateLimiter.php';

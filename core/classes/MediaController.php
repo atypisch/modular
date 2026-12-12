@@ -177,17 +177,31 @@ class MediaController {
         $altText = $_POST['alt_text'] ?? '';
         $folderPath = isset($_POST['folder_path']) ? trim((string)$_POST['folder_path']) : null;
         
-        // Validate file (images, PDF, audio for Simuze music)
+        // The browser-supplied name and Content-Type are claims, not facts. The type is
+        // read from the file's own bytes, only that type is allowed, and the stored
+        // extension comes from it: a script can never end up in uploads/ as .php.
+        $maxBytes = defined('MEDIA_MAX_UPLOAD_BYTES') ? (int) MEDIA_MAX_UPLOAD_BYTES : 25 * 1024 * 1024;
+        if (($file['size'] ?? 0) > $maxBytes || filesize($file['tmp_name']) > $maxBytes) {
+            return ['error' => 'File is too large (limit ' . round($maxBytes / 1048576) . ' MB)', 'code' => 413];
+        }
         $allowedTypes = [
-            'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf',
-            'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/webm', 'audio/flac', 'audio/aac', 'audio/mp4',
+            'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp',
+            'application/pdf' => 'pdf',
+            'audio/mpeg' => 'mp3', 'audio/wav' => 'wav', 'audio/x-wav' => 'wav', 'audio/ogg' => 'ogg',
+            'audio/webm' => 'webm', 'audio/flac' => 'flac', 'audio/x-flac' => 'flac', 'audio/aac' => 'aac',
+            'audio/mp4' => 'm4a', 'audio/x-m4a' => 'm4a',
         ];
-        if (!in_array($file['type'], $allowedTypes)) {
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $detectedType = $finfo->file($file['tmp_name']);
+        if (!is_string($detectedType) || !isset($allowedTypes[$detectedType])) {
             return ['error' => 'File type not allowed', 'code' => 400];
         }
-        
+        if (strpos($detectedType, 'image/') === 0 && @getimagesize($file['tmp_name']) === false) {
+            return ['error' => 'Invalid image file', 'code' => 400];
+        }
+
         // Generate unique filename, stored under uploads/{year}/{month}/ (WordPress-style)
-        $extension = pathinfo($file['name'], PATHINFO_EXTENSION);
+        $extension = $allowedTypes[$detectedType];
         $subDir = date('Y') . '/' . date('m');
         $destDir = $this->uploadDir . '/' . $subDir;
         if (!is_dir($destDir)) { mkdir($destDir, 0755, true); }
@@ -201,7 +215,7 @@ class MediaController {
         
         // Get file info
         $fileSize = filesize($filePath);
-        $mimeType = $file['type'];
+        $mimeType = $detectedType;
         $fileType = strpos($mimeType, 'image/') === 0 ? 'image' : (strpos($mimeType, 'audio/') === 0 ? 'audio' : 'file');
         
         $width = null;

@@ -2,12 +2,13 @@
 // Start output buffering to prevent header errors
 ob_start();
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
 
 // First include config to set up database connection
 require_once dirname(__DIR__) . '/config/config.php';
+// Session after config: config.php sets the session directory, and login and API must agree on it.
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 require_once CORE_PATH . '/functions/csrf.php';
 require_once CORE_PATH . '/classes/RateLimiter.php';
 
@@ -45,7 +46,7 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST') 
 
     try {
         // Check if user exists
-        $stmt = $db->prepare("SELECT * FROM users WHERE email = ?");
+        $stmt = $db->prepare("SELECT * FROM users WHERE email = ? AND deleted_at IS NULL AND status = 'active'");
         $stmt->execute([$email]);
         // Fetch all rows to fully buffer the result set (avoids MySQL unbuffered cursor conflicts).
         $userRows = $stmt->fetchAll();
@@ -82,7 +83,13 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST') 
             $_SESSION['user_role'] = 'user';
             error_log("Error fetching user role: " . $e->getMessage());
         }
-        
+
+        // CMS-only auth markers: the only keys that grant Modular CMS access
+        // (core/functions/auth.php). The SIMEZU front-end login never writes them.
+        $_SESSION['cms_authenticated'] = true;
+        $_SESSION['cms_user_id']       = $user['id'];
+        $_SESSION['cms_user_role']     = $_SESSION['user_role'];
+
         // Update last login
         try {
             $updateStmt = $db->prepare("

@@ -12,6 +12,12 @@ if (!$db instanceof PDO) {
     throw new RuntimeException('Database connection not available.');
 }
 
+// These tables belong to the Simuze community module. On an install without that module there is
+// nothing to extend (and the first install must not fail on them).
+if ($db->query("SHOW TABLES LIKE 'simuze\\_%'")->fetchColumn() === false || $db->query("SHOW TABLES LIKE 'simuze_events'")->fetchColumn() === false) {
+    return;
+}
+
 $statements = [
     "CREATE TABLE IF NOT EXISTS simuze_show_slot_pool (
         id INT AUTO_INCREMENT PRIMARY KEY,

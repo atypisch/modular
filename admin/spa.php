@@ -11,10 +11,11 @@
  */
 
 // Same boot order as admin/index.php.
+require_once __DIR__ . '/config/config.php';
+// Session after config: config.php sets the session directory, and login and API must agree on it.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
-require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/data/init.php';
 // bootstrap.php does not load http.php; pull in the md_esc_* / URL helpers we use below.

@@ -11,6 +11,12 @@ if (!$db instanceof PDO) {
     throw new RuntimeException('Database connection not available.');
 }
 
+// These tables belong to the Simuze community module. On an install without that module there is
+// nothing to extend (and the first install must not fail on them).
+if ($db->query("SHOW TABLES LIKE 'simuze\\_%'")->fetchColumn() === false || $db->query("SHOW TABLES LIKE 'simuze_activity_posts'")->fetchColumn() === false) {
+    return;
+}
+
 if (is_file(dirname(__DIR__) . '/functions/common.php')) {
     require_once dirname(__DIR__) . '/functions/common.php';
 }

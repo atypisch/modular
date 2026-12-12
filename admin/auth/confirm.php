@@ -1,9 +1,10 @@
 <?php
+// Core configuration / DB (uses migrations-based schema)
+require_once dirname(__DIR__) . '/config/config.php';
+// Session after config: config.php sets the session directory, and login and API must agree on it.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
-// Core configuration / DB (uses migrations-based schema)
-require_once dirname(__DIR__) . '/config/config.php';
 
 $token = $_GET['token'] ?? '';
 

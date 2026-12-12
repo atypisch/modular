@@ -1,0 +1,21 @@
+# Block script execution under public/uploads/ — user-controlled content.
+# Even if a malicious file made it past upload validation, the web server will
+# not interpret it.
+
+<FilesMatch "\.(php|phtml|phar|php[0-9]|cgi|pl|py|sh|asp|aspx|exe)$">
+    Require all denied
+</FilesMatch>
+
+# Treat HTML uploads as plain text (no inline script from a "user.html")
+AddType text/plain .html .htm .shtml
+
+# Disable the PHP engine inside this directory (defense in depth)
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag engine off
+</IfModule>

@@ -17,3 +17,8 @@ define('DB_NAME', 'modular'); // e.g. mdlr-simuze for a second install
 // Required when copied to another folder (e.g. localhost/simuze-mdlr).
 // Omit or leave empty only when the app is at document root.
 define('BASE_PATH', '/simuze-mdlr');  // or '/modular' for default, or '' for root
+
+// Required: signs API tokens. At least 32 random characters, different on every site, never committed.
+// Generate one with:  php -r 'echo bin2hex(random_bytes(32)), "\n";'
+// (The installer writes one for you. An existing site must add its own; without it API login answers 503.)
+define('JWT_SECRET', 'replace-with-your-own-random-value');

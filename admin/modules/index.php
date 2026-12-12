@@ -4,6 +4,8 @@
  * Manage and activate/deactivate modules (WordPress-style plugins)
  */
 
+// Config first: it sets the session directory, and every entry point must agree on it.
+require_once dirname(__DIR__) . '/config/config.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -36,7 +38,7 @@ try {
 }
 
 if (!$modulesTableExists) {
-    $message = "The modules table does not exist. Please <a href='" . (defined('ADMIN_URL') ? ADMIN_URL : '/modular/admin') . "/install-modules-table.php'>install it first</a>.";
+    $message = "The modules table does not exist. Run the database setup (admin/sql/schema.sql) first.";
     $messageType = 'error';
 }
 
@@ -283,7 +285,6 @@ require_once ADMIN_PATH . '/templates/header.php';
         <div class="card">
             <div class="card-body">
                 <p class="error">The modules table is not installed. Please install it first.</p>
-                <p><a href="<?php echo defined('ADMIN_URL') ? ADMIN_URL : '/modular/admin'; ?>/install-modules-table.php" class="btn btn-primary">Install Modules Table</a></p>
             </div>
         </div>
     <?php elseif (!$moduleManager): ?>

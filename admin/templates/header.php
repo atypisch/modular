@@ -7,6 +7,8 @@
  * wraps the pre-login auth screens. Each auth page sets $page_title + $content, then:
  *   require header.php;  echo $content;  require footer.php;
  */
+// Config first: it sets the session directory, and every entry point must agree on it.
+require_once dirname(__DIR__) . '/config/config.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }

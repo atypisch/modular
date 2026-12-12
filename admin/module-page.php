@@ -4,6 +4,8 @@
  * URL: admin/module-page.php?module=simuze-community&page=groups
  * Includes: public/modules/{module}/admin/{page}.php
  */
+// Config first: it sets the session directory, and every entry point must agree on it.
+require_once dirname(__DIR__) . '/admin/config/config.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }

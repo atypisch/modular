@@ -25,6 +25,8 @@ foreach ($required_constants as $constant) {
     }
 }
 
+// Config first: it sets the session directory, and every entry point must agree on it.
+require_once dirname(__DIR__, 2) . '/admin/config/config.php';
 // Start session if not already started
 if (session_status() === PHP_SESSION_NONE) {
     session_start();

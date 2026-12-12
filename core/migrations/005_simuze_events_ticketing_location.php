@@ -9,6 +9,12 @@ if (!$db instanceof PDO) {
     throw new RuntimeException('Database connection not available.');
 }
 
+// These tables belong to the Simuze community module. On an install without that module there is
+// nothing to extend (and the first install must not fail on them).
+if ($db->query("SHOW TABLES LIKE 'simuze\\_%'")->fetchColumn() === false || $db->query("SHOW TABLES LIKE 'simuze_events'")->fetchColumn() === false) {
+    return;
+}
+
 $column_exists = static function (PDO $db, string $table, string $column): bool {
     $stmt = $db->prepare(
         "SELECT COUNT(*)

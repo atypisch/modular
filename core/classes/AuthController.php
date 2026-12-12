@@ -43,12 +43,21 @@ class AuthController {
         $this->db->prepare("UPDATE users SET last_login = NOW(), last_ip = ? WHERE id = ?")
             ->execute([$_SERVER['REMOTE_ADDR'] ?? '', $user['id']]);
         
+        $role = $this->getUserRole($user['id']);
+        if ($role !== 'admin') {
+            return ['error' => 'API access requires an administrator account', 'code' => 403];
+        }
+
         // Generate token
-        $token = $this->jwt->encode([
-            'user_id' => $user['id'],
-            'email' => $user['email'],
-            'role' => $this->getUserRole($user['id'])
-        ]);
+        try {
+            $token = $this->jwt->encode([
+                'user_id' => $user['id'],
+                'email' => $user['email'],
+                'role' => $role
+            ]);
+        } catch (\RuntimeException $e) {
+            return ['error' => 'API login is not configured on this site (JWT_SECRET missing)', 'code' => 503];
+        }
         
         // Set cookie
         setcookie('auth_token', $token, time() + 3600, '/', '', false, true);
@@ -137,12 +146,9 @@ class AuthController {
                 WHERE id = ?
             ")->execute([$token, $expires, $user['id']]);
             
-            // In production, send email here
-            // For now, return token (remove in production!)
-            return [
-                'message' => 'Password reset token generated',
-                'token' => $token // Remove in production!
-            ];
+            // The token is never returned to the caller: whoever knows an email address
+            // could otherwise reset that account's password. Delivery is by e-mail only
+            // (admin/auth/process_forgot_password.php).
         }
         
         // Don't reveal if user exists

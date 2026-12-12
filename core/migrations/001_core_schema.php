@@ -32,7 +32,7 @@ foreach ($statements as $statement) {
             $stmt = $db->query("SELECT COUNT(*) FROM users");
             $count = (int) $stmt->fetchColumn();
             if ($count === 0) {
-                $hash = password_hash('admin', PASSWORD_DEFAULT);
+                $hash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT); // placeholder owner row: nobody knows its password
                 $db->exec("INSERT INTO users (username, email, password, status, email_verified, created_at, updated_at) VALUES ('admin', 'admin@example.com', " . $db->quote($hash) . ", 'active', 1, NOW(), NOW())");
             }
         } catch (Throwable $e) {

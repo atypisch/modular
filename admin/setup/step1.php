@@ -4,6 +4,8 @@
 // - If connection fails or needs changing, show form and write overrides to config.local.php
 // - On success, continue to step2 (migrations + first admin user)
 
+// Config first: it sets the session directory, and every entry point must agree on it.
+require_once __DIR__ . '/../config/config.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -43,6 +45,12 @@ if (file_exists($configFile)) {
     }
 }
 
+// Security: a site that already has a user must not have its database settings rewritten.
+if (installerLocked()) {
+    http_response_code(404);
+    exit;
+}
+
 // Handle form submission: test and persist DB settings into config.local.php
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($directoryErrors)) {
     $db_host = trim($_POST['db_host'] ?? $db_host);
@@ -72,7 +80,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($directoryErrors)) {
                 . "if (!defined('DB_PORT')) define('DB_PORT', '" . addslashes($db_port) . "');\n"
                 . "if (!defined('DB_USER')) define('DB_USER', '" . addslashes($db_user) . "');\n"
                 . "if (!defined('DB_PASS')) define('DB_PASS', '" . addslashes($db_pass) . "');\n"
-                . "if (!defined('DB_NAME')) define('DB_NAME', '" . addslashes($db_name) . "');\n";
+                . "if (!defined('DB_NAME')) define('DB_NAME', '" . addslashes($db_name) . "');\n"
+                . "if (!defined('JWT_SECRET')) define('JWT_SECRET', '" . bin2hex(random_bytes(32)) . "');\n";
 
             file_put_contents($configLocalFile, $localContent);
 

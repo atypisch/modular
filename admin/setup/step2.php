@@ -3,6 +3,8 @@
 // - Assumes DB connection is configured in admin/config/config.php (+config.local.php)
 // - On POST: run migrations (creates tables) and create an admin user, then log in and mark installed.
 
+// Config first: it sets the session directory, and every entry point must agree on it.
+require_once __DIR__ . '/../config/config.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -26,6 +28,12 @@ if (!isset($GLOBALS['db'])) {
 }
 
 $db = $GLOBALS['db'];
+
+// Security: a site that already has a user can never get a second admin through here.
+if (installerLocked()) {
+    http_response_code(404);
+    exit;
+}
 
 $error = '';
 
@@ -92,6 +100,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['user_email'] = $email;
             $_SESSION['user_name']  = $username;
             $_SESSION['user_role']  = 'admin';
+            // CMS-only auth markers (see core/functions/auth.php).
+            $_SESSION['cms_authenticated'] = true;
+            $_SESSION['cms_user_id']       = $userId;
+            $_SESSION['cms_user_role']     = 'admin';
 
             header('Location: ../index.php');
             exit;

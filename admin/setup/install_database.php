@@ -4,6 +4,8 @@
  * Creates all necessary database tables using migrations
  */
 
+// Config first: it sets the session directory, and every entry point must agree on it.
+require_once __DIR__ . '/../config/config.php';
 // Start session
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -15,6 +17,12 @@ require_once __DIR__ . '/../config/config.php';
 // Check if database connection exists
 if (!isset($GLOBALS['db'])) {
     die("Database connection not available. Please check your configuration.");
+}
+
+// Security: a site that already has a user cannot be re-installed from here.
+if (installerLocked()) {
+    http_response_code(404);
+    exit;
 }
 
 // Load Migration class
