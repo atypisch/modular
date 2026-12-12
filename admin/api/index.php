@@ -17,6 +17,7 @@ if (function_exists('run_pending_migrations') && isset($GLOBALS['db'])) {
 }
 require_once __DIR__ . '/../../core/classes/APIRouter.php';
 require_once __DIR__ . '/../../core/classes/AuthController.php';
+require_once __DIR__ . '/../../core/classes/ApiTokens.php';
 require_once __DIR__ . '/../../core/classes/PostTypesController.php';
 require_once __DIR__ . '/../../core/classes/PostsController.php';
 require_once CORE_PATH . '/PostTypeResolver.php';
@@ -130,6 +131,30 @@ $router->addMiddleware('auth', function() {
     }
     if ($bearer === '') {
         return ['error' => 'Authentication required', 'code' => 401]; // an empty bearer never falls back to the session
+    }
+    if ($bearer !== null && strpos($bearer, \Modular\API\ApiTokens::PREFIX) === 0) {
+        // An API token: live, owned by a current admin, and scoped to this route.
+        $row = \Modular\API\ApiTokens::find($GLOBALS['db'], $bearer);
+        if (!$row || !md_api_user_is_admin($row['user_id'])) {
+            return ['error' => 'Authentication required', 'code' => 401];
+        }
+        $method = $GLOBALS['md_api_method'] ?? ($_SERVER['REQUEST_METHOD'] ?? 'GET');
+        $body = null;
+        if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && stripos($_SERVER['CONTENT_TYPE'] ?? '', 'json') !== false) {
+            $decoded = json_decode(file_get_contents('php://input'), true);
+            $body = is_array($decoded) ? $decoded : null;
+        }
+        $need = \Modular\API\ApiTokens::requiredScopes($method, $GLOBALS['md_api_path'] ?? '', $body);
+        if ($need === null) {
+            return ['error' => 'This token cannot use this route', 'code' => 403];
+        }
+        $missing = array_values(array_diff($need, $row['scopes']));
+        if ($missing) {
+            return ['error' => 'This token lacks the scope: ' . implode(', ', $missing), 'code' => 403, 'missing_scope' => $missing];
+        }
+        \Modular\API\ApiTokens::touch($GLOBALS['db'], $row);
+        $GLOBALS['current_user'] = ['user_id' => (int) $row['user_id'], 'api_token_id' => (int) $row['id'], 'scopes' => $row['scopes']];
+        return true;
     }
     $token = $bearer ?? ($_COOKIE['auth_token'] ?? null);
     if ($token) {
@@ -274,6 +299,29 @@ $router->addRoute('POST', '/api/v1/auth/reset', function() {
 $router->addRoute('GET', '/api/v1/auth/csrf', function() {
     if (!function_exists('md_csrf_token')) require_once CORE_PATH . '/functions/csrf.php';
     return ['csrf' => md_csrf_token()];
+}, ['auth']);
+
+// API tokens: managed by a signed-in administrator only (a token can never mint or list tokens:
+// no scope names these routes).
+$router->addRoute('GET', '/api/v1/api-tokens', function() {
+    return ['scopes' => \Modular\API\ApiTokens::SCOPES,
+            'data' => \Modular\API\ApiTokens::listFor($GLOBALS['db'], (int) $GLOBALS['current_user']['user_id'])];
+}, ['auth']);
+
+$router->addRoute('POST', '/api/v1/api-tokens', function() {
+    $in = json_decode(file_get_contents('php://input'), true) ?: [];
+    try {
+        $days = isset($in['expires_in_days']) ? (int) $in['expires_in_days'] : null;
+        return \Modular\API\ApiTokens::issue($GLOBALS['db'], (int) $GLOBALS['current_user']['user_id'],
+            (string) ($in['name'] ?? ''), is_array($in['scopes'] ?? null) ? $in['scopes'] : [], $days);
+    } catch (\InvalidArgumentException $e) {
+        return ['error' => $e->getMessage(), 'code' => 422];
+    }
+}, ['auth']);
+
+$router->addRoute('DELETE', '/api/v1/api-tokens/{id}', function($id) {
+    $ok = \Modular\API\ApiTokens::revoke($GLOBALS['db'], (int) $GLOBALS['current_user']['user_id'], (int) $id);
+    return $ok ? ['revoked' => true] : ['error' => 'Token not found', 'code' => 404];
 }, ['auth']);
 
 $router->addRoute('GET', '/api/v1/me', function() {
@@ -804,6 +852,9 @@ $path = '/' . ltrim(parse_url($path, PHP_URL_PATH) ?: '', '/');
 if ($path === '') {
     $path = '/';
 }
+
+$GLOBALS['md_api_method'] = $method;
+$GLOBALS['md_api_path'] = $path;
 
 try {
     $result = $router->handle($method, $path);

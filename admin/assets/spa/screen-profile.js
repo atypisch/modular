@@ -11,7 +11,7 @@
     name: 'ScreenProfile',
     data() {
       const p = D().PROFILE;
-      return { editing: false, draft: null, p };
+      return { editing: false, draft: null, p, tok: { list: [], scopes: {}, name: '', picked: ['content:read'], days: 90, fresh: null, error: '', busy: false } };
     },
     created() {
       const u = (window.__MDLR && window.__MDLR.user) || {};
@@ -21,6 +21,7 @@
       // Pull the real account from the API so username/initials/bio/dates aren't mock.
       const api = window.__mdlr && window.__mdlr.api;
       if (!api) return;
+      this.loadTokens();
       api.get('/me').then(me => {
         if (!me || me.error) return;
         const full = [me.first_name, me.last_name].filter(Boolean).join(' ').trim();
@@ -37,6 +38,31 @@
       }).catch(() => {});
     },
     methods: {
+      loadTokens() {
+        const api = window.__mdlr.api;
+        api.get('/api-tokens').then(r => { this.tok.list = (r && r.data) || []; this.tok.scopes = (r && r.scopes) || {}; }).catch(() => {});
+      },
+      togglePick(scope) {
+        const i = this.tok.picked.indexOf(scope);
+        if (i >= 0) this.tok.picked.splice(i, 1); else this.tok.picked.push(scope);
+      },
+      issueToken() {
+        const t = this.tok; t.error = ''; t.busy = true;
+        window.__mdlr.api.post('/api-tokens', { name: t.name, scopes: t.picked, expires_in_days: Number(t.days) || 90 })
+          .then(r => { t.fresh = r; t.name = ''; this.loadTokens(); })
+          .catch(e => { t.error = (e && e.data && e.data.error) || 'Could not create the token.'; })
+          .finally(() => { t.busy = false; });
+      },
+      revokeToken(row) {
+        if (!window.confirm('Revoke "' + row.name + '"? Anything using it stops working at once.')) return;
+        window.__mdlr.api.del('/api-tokens/' + row.id).then(() => this.loadTokens()).catch(() => {});
+      },
+      copyFresh() { try { navigator.clipboard.writeText(this.tok.fresh.token); } catch (e) {} },
+      tokenState(r) {
+        if (r.revoked_at) return 'Revoked';
+        if (r.expires_at && new Date(String(r.expires_at).replace(' ', 'T')) < new Date()) return 'Expired';
+        return 'Active';
+      },
       edit() { this.draft = JSON.parse(JSON.stringify(this.p)); this.editing = true; },
       save() { Object.assign(this.p, this.draft); this.editing = false; },
       cancel() { this.editing = false; },
@@ -133,6 +159,45 @@
           <button class="btn btn--ghost" style="width:100%" onclick="window.open('auth.html','_blank')"><Icon name="logout" :size="15"/> Log out everywhere</button>
         </section>
       </div>
+
+      <!-- API tokens -->
+      <section class="card card-pad" style="margin-top:16px">
+        <h2 class="t-title t-h3" style="margin:0 0 6px">API tokens</h2>
+        <p class="page-sub" style="margin-bottom:14px">For an assistant or a script that works on this site on your behalf. A token can only do what its scopes allow, stops at its expiry date, and can be revoked at any time. The value is shown once.</p>
+
+        <div v-if="tok.fresh" class="card card-pad" style="margin-bottom:14px;border:1px solid var(--accent, #c9a227)">
+          <strong>Copy this token now. It will not be shown again.</strong>
+          <div class="flex items-center gap-2" style="margin-top:8px">
+            <input class="inp" readonly :value="tok.fresh.token" style="font-family:monospace" @focus="$event.target.select()">
+            <button class="btn btn--soft btn--sm" @click="copyFresh">Copy</button>
+            <button class="btn btn--ghost btn--sm" @click="tok.fresh = null">Done</button>
+          </div>
+        </div>
+
+        <div class="field"><label class="field-label">Name</label>
+          <input class="inp" v-model="tok.name" maxlength="120" placeholder="e.g. Soriku on my laptop"></div>
+        <div class="field"><label class="field-label">Scopes</label>
+          <label v-for="(label, scope) in tok.scopes" :key="scope" style="display:flex;gap:8px;align-items:center;padding:3px 0">
+            <input type="checkbox" :checked="tok.picked.indexOf(scope) >= 0" @change="togglePick(scope)">
+            <span><code>{{ scope }}</code> <span class="field-hint">{{ label }}</span></span>
+          </label>
+        </div>
+        <div class="field"><label class="field-label">Expires after (days, 1 to 365)</label>
+          <input class="inp" type="number" min="1" max="365" v-model="tok.days" style="width:120px"></div>
+        <div v-if="tok.error" class="field-hint" style="color:var(--danger, #b3261e);margin-bottom:8px">{{ tok.error }}</div>
+        <button class="btn btn--accent" :disabled="tok.busy" @click="issueToken"><Icon name="lock" :size="15"/> Create token</button>
+
+        <div v-if="tok.list.length" style="margin-top:18px">
+          <div v-for="r in tok.list" :key="r.id" class="opt-row">
+            <div>
+              <strong>{{ r.name }}</strong> <span class="t-key">{{ r.token_prefix }}…</span>
+              <span class="badge" :class="tokenState(r) === 'Active' ? 'badge--ok' : ''">{{ tokenState(r) }}</span>
+              <div class="field-hint">{{ r.scopes.join(', ') }} · expires {{ r.expires_at ? String(r.expires_at).slice(0, 10) : 'never' }} · last used {{ r.last_used_at ? String(r.last_used_at).slice(0, 16) : 'never' }}</div>
+            </div>
+            <button v-if="tokenState(r) === 'Active'" class="btn btn--ghost btn--sm" @click="revokeToken(r)">Revoke</button>
+          </div>
+        </div>
+      </section>
     </div>`,
   };
 })();
