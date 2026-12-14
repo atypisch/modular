@@ -714,11 +714,19 @@
         [...new Set(arr.filter(s => s != null && typeof s !== 'object' && !byId[s] && !this.resolvedById[s]))].forEach(id => {
           M.api.get('/posts/' + id).then(p => {
             if (p && p.id) this.resolvedById = Object.assign({}, this.resolvedById, { [p.id]: { id: p.id, title: p.title || ('#' + p.id), type: p.post_type_slug || p.type, typeName: p.post_type_name || ptName(p.post_type_slug, p.post_type_id), status: p.status } });
-          }).catch(() => {});
+            else this.resolvedById = Object.assign({}, this.resolvedById, { [id]: { id, missing: true } });
+          }).catch(() => { this.resolvedById = Object.assign({}, this.resolvedById, { [id]: { id, missing: true } }); });
         });
       },
-      label(s) { return (s && typeof s === 'object' && !s._raw && s.title != null) ? s.title : ('#' + ((s && s.id != null) ? s.id : s)); },
-      sub(s) { return (s && typeof s === 'object') ? (s.typeName || s.type || '') : ''; },
+      label(s) {
+        if (s && typeof s === 'object' && s.missing) return 'Post not found';
+        if (s && typeof s === 'object' && !s._raw && s.title != null) return s.title;
+        return 'Loading…';
+      },
+      sub(s) {
+        if (s && typeof s === 'object' && s.missing) return 'Deleted or never existed (#' + s.id + '). Remove it.';
+        return (s && typeof s === 'object') ? [s.typeName || s.type || '', s.status || ''].filter(Boolean).join(' · ') : '';
+      },
       // Store raw post ids (return_format=id) so saved data stays consistent with
       // the migrated content and what the themed front-end reads. The selected
       // pane resolves ids → titles for display only.
@@ -773,7 +781,7 @@
           <div class="acf-rel-list" @dragover.prevent @drop="dDrop">
             <template v-for="(item,i) in selected" :key="(item&&item.id)||i">
               <div class="acf-rel-dropline" v-if="dragI!=null && dropAt===i"></div>
-              <div class="acf-rel-item is-selected" :class="{'is-dragging':dragI===i}" @dragover="dOver(i,$event)">
+              <div class="acf-rel-item is-selected" :class="{'is-dragging':dragI===i,'is-missing':item&&item.missing}" @dragover="dOver(i,$event)">
                 <span v-if="!single" class="drag-handle" draggable="true" @dragstart="dStart(i,$event)" @dragend="dEnd" title="Drag to reorder"><Icon name="drag" :size="14"/></span>
                 <div class="rel-item-main"><strong>{{ label(item) }}</strong><span class="t-meta">{{ sub(item) }}</span></div>
                 <button type="button" class="iconbtn iconbtn--sm is-danger" @click="remove((item&&typeof item==='object')?item.id:item)"><Icon name="x" :size="13"/></button>
