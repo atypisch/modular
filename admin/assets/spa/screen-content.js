@@ -420,6 +420,22 @@
           .then(() => { this.sel = []; this.load(); })
           .catch((e) => { console.warn('[content] bulk trash failed', e && e.status); this.load(); alert('Not every item could be moved to the trash.'); });
       },
+      bulkRestore() {
+        const store = window.__mdlr.store;
+        if (!store) return;
+        Promise.all(this.sel.filter(id => !isNaN(Number(id))).map(id => store.restorePost(id)))
+          .then(() => { this.sel = []; this.load(); })
+          .catch((e) => { console.warn('[content] bulk restore failed', e && e.status); this.load(); alert('Not every item could be restored.'); });
+      },
+      bulkDestroy() {
+        const store = window.__mdlr.store;
+        if (!store) return;
+        const ids = this.sel.filter(id => !isNaN(Number(id)));
+        if (!ids.length || !window.confirm('Delete ' + ids.length + ' item' + (ids.length === 1 ? '' : 's') + ' permanently? This cannot be undone.')) return;
+        Promise.all(ids.map(id => store.permanentlyDeletePost(id)))
+          .then(() => { this.sel = []; this.load(); })
+          .catch((e) => { console.warn('[content] bulk permanent delete failed', e && e.status); this.load(); alert('Not every item could be deleted.'); });
+      },
     },
     template: `
     <div v-if="pt" class="page page--wide fade-up">
@@ -464,7 +480,11 @@
           </div>
           <template v-if="sel.length">
             <span class="badge badge--info">{{ sel.length }} selected</span>
-            <button class="btn btn--danger btn--sm" @click="bulkTrash"><Icon name="trash" :size="14"/> Move to trash</button>
+            <template v-if="tab==='trash'">
+              <button class="btn btn--sm" @click="bulkRestore"><Icon name="refresh" :size="14"/> Restore</button>
+              <button class="btn btn--danger btn--sm" @click="bulkDestroy"><Icon name="trash" :size="14"/> Delete permanently</button>
+            </template>
+            <button v-else class="btn btn--danger btn--sm" @click="bulkTrash"><Icon name="trash" :size="14"/> Move to trash</button>
           </template>
           <div class="grow"></div>
           <div class="ct-pop-wrap">
