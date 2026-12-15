@@ -281,6 +281,7 @@
       q() { clearTimeout(this._searchTimer); this._searchTimer = setTimeout(() => { this.page = 1; this.load(); }, 300); },
     },
     methods: {
+      postTag(p) { const f = window.__mdlr && window.__mdlr.postTag; return f && p && p.id ? f(p.id) : ''; },
       dStart(i, e) { if (!this.canReorder) return; this.dragI = i; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', String(i)); } catch (_) {} } },
       dOver(i, e) { if (this.dragI == null) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); this.dropAt = (e.clientY - r.top) > r.height / 2 ? i + 1 : i; },
       dEnd() { this.dragI = null; this.dropAt = null; },
@@ -501,7 +502,7 @@
                 </td>
                 <td>
                   <div class="ce-title-cell">
-                    <a class="ce-title" @click="openEditor(p)">{{ p.title }}</a>
+                    <a class="ce-title" @click="openEditor(p)">{{ p.title }}<span v-if="postTag(p)" class="ce-tag">{{ postTag(p) }}</span></a>
                     <span v-if="p.status==='draft'" class="ce-draft">— Draft</span>
                     <div class="row-actions" v-if="!p._trash">
                       <button @click="openEditor(p)">Edit</button>

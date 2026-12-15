@@ -440,6 +440,7 @@
 .ce-title { font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; width: fit-content; }
 .ce-title:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .ce-draft { font-size: 12px; color: var(--ink-3); font-style: italic; }
+.ce-tag { display: inline-block; margin-left: 8px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: var(--ink-3); vertical-align: 1px; }
 .row-actions { display: flex; align-items: center; gap: 0; flex-wrap: nowrap; height: 16px; margin-top: 4px; opacity: 0; transform: translateY(-2px); transition: opacity 160ms var(--ease), transform 160ms var(--ease); pointer-events: none; }
 .tbl--rows tr:hover .row-actions, .tbl--rows tr:focus-within .row-actions { opacity: 1; transform: none; pointer-events: auto; }
 .row-actions button { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; position: relative; border: 0; background: transparent; padding: 0 9px; font-family: var(--font-ui); font-size: 12px; font-weight: 500; line-height: 1; color: var(--ink-3); cursor: pointer; transition: color var(--dur); }

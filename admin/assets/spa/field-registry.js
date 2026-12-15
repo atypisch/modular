@@ -743,7 +743,9 @@
       },
       sub(s) {
         if (s && typeof s === 'object' && s.missing) return (this.isTax ? 'Term' : 'Post') + ' deleted or never existed (#' + s.id + '). Remove it.';
-        return (s && typeof s === 'object') ? [s.typeName || s.type || '', s.status || ''].filter(Boolean).join(' · ') : '';
+        if (!s || typeof s !== 'object') return '';
+        const tag = !this.isTax && M.postTag && s.id ? M.postTag(s.id) : '';
+        return [tag, s.typeName || s.type || '', s.status || ''].filter(Boolean).join(' · ');
       },
       // Store raw post ids (return_format=id) so saved data stays consistent with
       // the migrated content and what the themed front-end reads. The selected
