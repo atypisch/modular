@@ -69,7 +69,7 @@
       },
       flat() { return this.schema.filter(n => F().canonical(n.type) !== 'tab'); },
     },
-    data() { return { activeTab: 0 }; },
+    data() { return { activeTab: 0, repOpen: new Map() }; },
     methods: {
       visible(n) { return visible(n, this.model); },
       provLabel, provIcon, provClass,
@@ -84,7 +84,17 @@
       compFor(n) { return F().component(n.type); },
       // repeater helpers
       repItems(n) { if (!Array.isArray(this.model[n.name])) this.model[n.name] = []; return this.model[n.name]; },
-      repAdd(n) { const row = {}; (n.sub_fields || []).forEach(sf => { row[sf.name] = F().defaultValue(sf); }); this.repItems(n).push(row); },
+      repAdd(n) { const row = {}; (n.sub_fields || []).forEach(sf => { row[sf.name] = F().defaultValue(sf); }); this.repItems(n).push(row); this.repOpen.set(row, true); },
+      // Long repeaters (more than 5 rows) start collapsed; each row's bar shows its first text value.
+      repIsOpen(n, item) { const k = Vue.toRaw(item); return this.repOpen.has(k) ? this.repOpen.get(k) : this.repItems(n).length <= 5; },
+      repToggle(n, item) { this.repOpen.set(Vue.toRaw(item), !this.repIsOpen(n, item)); },
+      repTitle(n, item) {
+        for (const sf of (n.sub_fields || [])) {
+          const v = item && item[sf.name];
+          if (['text', 'textarea', 'email', 'url'].includes(sf.type) && typeof v === 'string' && v.trim()) return v.trim().slice(0, 80);
+        }
+        return '';
+      },
       repDel(n, i) { this.repItems(n).splice(i, 1); },
       repReorder(n, arr) { this.model[n.name] = arr; },
       // blocks helpers
@@ -128,9 +138,9 @@
               <p class="field-hint" v-if="n.instructions" style="margin-top:0">{{ n.instructions }}</p>
               <SortableList :modelValue="repItems(n)" @update:modelValue="a=>repReorder(n,a)" itemClass="rep-row-wrap">
                 <template #default="{ item, index, startDrag }">
-                  <div class="rep-item">
-                    <div class="rep-item-bar"><span class="drag-handle" draggable="true" @dragstart="startDrag" title="Drag to reorder"><Icon name="drag" :size="14"/></span><span class="t-meta">{{ (n.itemLabel||'Item') }} {{ index+1 }}</span><button class="iconbtn iconbtn--sm is-danger" @click="repDel(n,index)"><Icon name="x" :size="13"/></button></div>
-                    <FieldRenderer :schema="n.sub_fields||[]" :model="item" :blocks="blocks" nested hideProv/>
+                  <div class="rep-item" :class="{'is-collapsed':!repIsOpen(n,item)}">
+                    <div class="rep-item-bar"><span class="drag-handle" draggable="true" @dragstart="startDrag" title="Drag to reorder"><Icon name="drag" :size="14"/></span><span class="rep-item-title" @click="repToggle(n,item)"><span class="t-meta">{{ (n.itemLabel||'Item') }} {{ index+1 }}</span><strong v-if="repTitle(n,item)">{{ repTitle(n,item) }}</strong></span><button class="iconbtn iconbtn--sm" :title="repIsOpen(n,item)?'Collapse':'Expand'" @click="repToggle(n,item)"><Icon :name="repIsOpen(n,item)?'chevUp':'chevDown'" :size="13"/></button><button class="iconbtn iconbtn--sm is-danger" @click="repDel(n,index)"><Icon name="x" :size="13"/></button></div>
+                    <FieldRenderer v-if="repIsOpen(n,item)" :schema="n.sub_fields||[]" :model="item" :blocks="blocks" nested hideProv/>
                   </div>
                 </template>
               </SortableList>

@@ -35,7 +35,11 @@
   background: var(--surface); padding: 12px; margin-bottom: 10px;
 }
 .rep-item-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.rep-item-bar .t-meta { flex: 1; }
+.rep-item-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; cursor: pointer; }
+.rep-item-title .t-meta { flex: none; }
+.rep-item-title strong { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rep-item.is-collapsed { padding: 8px 12px; }
+.rep-item.is-collapsed .rep-item-bar { margin-bottom: 0; }
 
 .gal-sortitem { display: inline-flex; }
 
