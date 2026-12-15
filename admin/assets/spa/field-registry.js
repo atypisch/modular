@@ -640,9 +640,11 @@
   // relationship / post_object — ACF-style two-pane picker (search + filter + select).
   C.MdRelation = base({
     name: 'MdRelation',
-    data() { return { search: '', ptFilter: '', available: [], resolvedById: {}, loading: false, dragI: null, dropAt: null, renderN: 30 }; },
+    data() { return { search: '', ptFilter: '', available: [], resolvedById: {}, loading: false, loaded: false, dragI: null, dropAt: null, renderN: 30 }; },
     computed: {
-      single() { return this.definition.type === 'post_object' || this.definition.single; },
+      // taxonomy fields pick terms of definition.taxonomy instead of posts
+      isTax() { return this.definition.type === 'taxonomy'; },
+      single() { return this.definition.type === 'post_object' || this.definition.single || (this.isTax && this.definition.multiple === false); },
       allowedTypes() { return this.definition.post_type || this.definition.postType || []; },
       // Resolve stored values (which are raw post ids when saved with return_format=id)
       // into {id,title,…} objects so the selected pane shows titles, not "#id".
@@ -654,7 +656,7 @@
         this.available.forEach(p => { byId[p.id] = p; });
         return arr.map(s => {
           if (s && typeof s === 'object') return s;
-          return byId[s] || this.resolvedById[s] || { id: s, _raw: true };
+          return byId[s] || this.resolvedById[s] || (this.isTax && this.loaded ? { id: s, missing: true } : { id: s, _raw: true });
         });
       },
       selectedIds() { return this.selected.map(s => (s && typeof s === 'object') ? s.id : s); },
@@ -662,7 +664,8 @@
       atMax() { return !this.single && this.max > 0 && this.selectedIds.length >= this.max; },
       filtered() {
         const q = this.search.trim().toLowerCase();
-        return this.available.filter(p => !this.selectedIds.includes(p.id) && (!this.ptFilter || p.type === this.ptFilter) && (!q || (p.title || '').toLowerCase().includes(q)));
+        const picked = this.selectedIds.map(String);
+        return this.available.filter(p => !picked.includes(String(p.id)) && (!this.ptFilter || p.type === this.ptFilter) && (!q || (p.title || '').toLowerCase().includes(q)));
       },
       // Only render a window of the filtered list (grows on scroll) so a 100+ list
       // doesn't bloat the DOM. Search still runs over the full `filtered` set above.
@@ -682,6 +685,7 @@
     },
     methods: {
       load() {
+        if (this.isTax) { this.loadTerms(); return; }
         const pts = (M.data.POST_TYPES || []).filter(p => !this.allowedTypes.length || this.allowedTypes.includes(p.id) || this.allowedTypes.includes(p.slug));
         const list = pts.map(p => ({ pt: p, id: p._dbId })).filter(x => x.id);
         if (!M.api || !list.length) { this.available = []; return; }
@@ -693,8 +697,22 @@
             const flat = [];
             results.forEach((rows, i) => { const pt = list[i].pt; (rows || []).forEach(p => flat.push({ id: p.id, title: p.title || '(untitled)', type: pt.id, typeName: pt.name, status: p.status })); });
             this.available = flat;
+            this.loaded = true;
             this.resolveMissing();
           }).catch(() => { this.loading = false; });
+      },
+      loadTerms() {
+        if (!M.api) return;
+        const want = this.definition.taxonomy || '';
+        this.loading = true;
+        M.api.get('/taxonomies').then(rows => {
+          const taxes = (rows || []).filter(t => !want || t.slug === want || String(t.id) === String(want));
+          return Promise.all(taxes.map(t => M.api.get('/taxonomies/' + t.id + '/terms').then(terms => (terms || []).map(x => ({ id: x.id, title: x.name, type: t.slug, typeName: t.name, status: '' }))).catch(() => [])));
+        }).then(lists => {
+          this.loading = false;
+          this.available = [].concat(...lists);
+          this.loaded = true;
+        }).catch(() => { this.loading = false; this.loaded = true; });
       },
       // Grow the rendered window as the list scrolls near the bottom (lazy render).
       onScroll(e) {
@@ -706,7 +724,7 @@
       // Fetch titles for any stored ids not present in `available` (e.g. a type
       // with >100 posts), so the selected pane never falls back to "#id".
       resolveMissing() {
-        if (!M.api) return;
+        if (!M.api || this.isTax) return;
         const v = this.modelValue;
         const arr = Array.isArray(v) ? v : (v && Array.isArray(v.ids) ? v.ids : (v ? [v] : []));
         const byId = {}; this.available.forEach(p => { byId[p.id] = p; });
@@ -719,12 +737,12 @@
         });
       },
       label(s) {
-        if (s && typeof s === 'object' && s.missing) return 'Post not found';
+        if (s && typeof s === 'object' && s.missing) return this.isTax ? 'Term not found' : 'Post not found';
         if (s && typeof s === 'object' && !s._raw && s.title != null) return s.title;
         return 'Loading…';
       },
       sub(s) {
-        if (s && typeof s === 'object' && s.missing) return 'Deleted or never existed (#' + s.id + '). Remove it.';
+        if (s && typeof s === 'object' && s.missing) return (this.isTax ? 'Term' : 'Post') + ' deleted or never existed (#' + s.id + '). Remove it.';
         return (s && typeof s === 'object') ? [s.typeName || s.type || '', s.status || ''].filter(Boolean).join(' · ') : '';
       },
       // Store raw post ids (return_format=id) so saved data stays consistent with
@@ -769,7 +787,7 @@
           <div class="acf-rel-list" @scroll="onScroll">
             <div v-if="loading" class="t-meta" style="padding:10px;text-align:center">Loading…</div>
             <button type="button" v-for="p in visible" :key="p.id" class="acf-rel-item" @click="add(p)" :disabled="(single && selected.length) || atMax">
-              <div class="rel-item-main"><strong>{{ p.title }}</strong><span class="t-meta">{{ p.typeName }} · {{ p.status }}</span></div>
+              <div class="rel-item-main"><strong>{{ p.title }}</strong><span class="t-meta">{{ sub(p) }}</span></div>
               <Icon name="plus" :size="15" class="muted"/>
             </button>
             <div v-if="!loading && visible.length < filtered.length" class="t-meta" style="padding:8px;text-align:center">Showing {{ visible.length }} of {{ filtered.length }} — scroll for more</div>
